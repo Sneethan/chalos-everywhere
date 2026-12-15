@@ -9,8 +9,8 @@ CTRU = $(DEVKITPRO)/libctru
 ARM = $(DEVKITPRO)/devkitARM/bin/arm-none-eabi-gcc
 TOOLS = $(DEVKITPRO)/tools/bin
 FLAGS = -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft -D__3DS__ -std=gnu11 -Os -Wall -Wextra -Werror
-SRC = $(P)/main.c $(P)/network.c $(P)/https.c $(P)/app.c $(P)/qr.c $(OUT)/qr-lib.o core/src/cart.c core/src/json.c core/src/responses.c
-DATA = $(P)/amazon-root.pem
+SRC = $(P)/main.c $(P)/ui.c $(P)/network.c $(P)/https.c $(P)/app.c $(P)/qr.c $(OUT)/qr-lib.o core/src/cart.c core/src/json.c core/src/responses.c
+DATA = $(P)/amazon-root.pem $(P)/art/ui.bin $(P)/art/font-license.txt $(P)/art/emoji-license.txt
 PORTLIBS = $(DEVKITPRO)/portlibs/3ds
 
 $(NAME).3dsx: $(NAME).elf $(DATA)

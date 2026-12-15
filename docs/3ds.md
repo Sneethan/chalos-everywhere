@@ -2,6 +2,16 @@
 
 This homebrew app requires internet. It fetches the location list at startup and the current menu each time you select a location. Captured responses are only for host tests. Menu availability does not imply a location is open. **Create payment link sends a real cart to Chalos.** Payment takes place on your phone. The console cannot tell whether a link has been paid.
 
+## Touch interface
+
+![Food categories on the lower screen with the selected item on top](screens/menu.png)
+
+[Pickup locations](screens/locations.png) · [Modifiers](screens/extras.png) · [Cart](screens/cart.png)
+
+These images come from the actual RGB565 renderer using offline test data on the host. The app still requires live data. The layout draws on the four large category controls and side arrows in [Nintendo’s 3DS System Settings manual](https://www.nintendo.com/eu/media/downloads/support_1/nintendo_3ds_14/Nintendo3DS_OperationsManual_UK.pdf#page=41) and the orange eShop identity in the [Nintendo 3DS operations manual](https://csassets.nintendo.com/noaext/image/private/t_KA_PDF/CTR_ops_eng?_a=DATAg1AAZAA0#page=16).
+
+Hold a location or category to preview it above. Release to choose it or drag away to cancel. Tap the side arrows for another page. Use the bottom controls to go back, undo a flavor, finish modifiers or view the cart. Tap a cart line to inspect it and use **Remove** to delete it. A brief delay on entering the confirmation screen keeps a double-tap from creating a payment link or clearing the cart.
+
 ## Run
 
 For emulator testing, open `build/3ds/chalos.3dsx` directly in a compatible emulator with network access. The app uses the 3DS socket service and libcurl with mbedTLS. The emulator must support socket access and DNS and have an accurate clock for HTTPS.
@@ -10,7 +20,7 @@ On a 3DS already set up for homebrew, extract `build/chalos-3ds.zip` to the SD c
 
 | Control | Action |
 | --- | --- |
-| D-pad up / down | Move through choices and wrap at the ends |
+| D-pad up / down | Move through the grid or list. Left and right switch columns |
 | A | Select, pick one flavor or toggle a modifier |
 | B | Go back, undo the last flavor pick or dismiss the QR |
 | X on menu | Review cart |
@@ -47,9 +57,17 @@ The real requests serve as connectivity checks. A worker performs the [configura
 
 The error screen identifies socket, DNS, connection, timeout, TLS, HTTP or response failures. If the host can connect but the emulator cannot, check guest network settings and the emulated clock. For a host-only comparison with libcurl installed, run `make build/check-live && build/check-live`. This explicitly calls the live configuration and each menu, never checkout.
 
-## UI replacement points
+## Renderer and assets
 
 - [app.h](../ports/3ds/app.h) defines screens, actions and session data. Keep the initialized App at a stable address because the cart points into its menu and location arrays.
-- [app.c](../ports/3ds/app.c) owns navigation and draft selections. The selected menu and cart use the [portable core](core.md). A future touchscreen or graphical renderer can read the same rows, checked states and item details and dispatch actions. The confirmation step serializes the cart. [network.c](../ports/3ds/network.c) verifies the checkout endpoint and allows HTTPS links under `square.link/u/` or `checkout.square.site/`.
-- [main.c](../ports/3ds/main.c) owns the network worker, libctru button translation and the two text consoles. Replace the render and input functions here for a graphical UI.
+- [app.c](../ports/3ds/app.c) owns navigation and draft selections. The selected menu and cart use the [portable core](core.md). Both touch and physical controls feed this state machine. The confirmation step serializes the cart. [network.c](../ports/3ds/network.c) verifies the checkout endpoint and allows HTTPS links under `square.link/u/` or `checkout.square.site/`.
+- [main.c](../ports/3ds/main.c) owns the network worker, input polling and display swaps.
+- [ui.c](../ports/3ds/ui.c) renders the 400 × 240 and 320 × 240 screens. Each visible button registers its touch rectangle during layout. The host test runs this same code and writes seven paired RGB frames to `build/screens.rgb`.
 - [qr.c](../ports/3ds/qr.c) renders whole QR modules with four modules of white space on each side. It uses the [Nayuki C encoder v1.8.0](https://github.com/nayuki/QR-Code-generator/tree/v1.8.0/c), vendored with its MIT license. The renderer caps symbols at version 10. A 30-character live URL passed a host framebuffer decode test. Longer links can exceed the encoder limit. Scanning on physical hardware remains untested.
+
+
+### Replacing illustrations or type
+
+The [art folder](../ports/3ds/art) contains [Rounded M+ 1c Bold](https://github.com/google/fonts/tree/main/ofl/mplusrounded1c) under SIL OFL 1.1 and [Microsoft Fluent Emoji 3D](https://github.com/microsoft/fluentui-emoji) under MIT. The illustrations are placeholders. A dumpling represents empanadas and the two neighborhood icons distinguish pickup locations. Neither depicts the restaurant’s actual products or storefronts.
+
+Supply square transparent PNGs at 256 × 256 or larger, using the filenames in [pack_art.py](../ports/3ds/pack_art.py). Replace `rounded.ttf` with a licensed rounded font if desired and update the license notices. The atlas currently covers printable ASCII and uses a question mark for unsupported bytes. Generated assets are checked in. To rebuild them with Pillow installed, run `python3 ports/3ds/pack_art.py`, then `make test-ui` and `make 3ds-docker`. Check small labels and glyph alignment after replacing the font.

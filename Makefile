@@ -65,3 +65,12 @@ test: test-3ds
 
 $(BUILD)/check-live: $(PORT)/check.c $(PORT)/network.c $(PORT)/https.c $(PORT)/network.h $(LIB)
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(WARN) $(filter %.c,$^) $(LIB) -lcurl -o $@
+
+UI_SRC = $(PORT)/test_ui.c $(PORT)/ui.c $(PORT)/app.c $(PORT)/qr.c $(PORT)/vendor/qrcodegen.c
+$(BUILD)/test-ui: $(UI_SRC) $(PORT)/app.h $(PORT)/ui.h $(PORT)/qr.h $(PORT)/art/ui.bin $(LIB)
+	$(CC) $(CPPFLAGS) $(INCLUDES) -I$(PORT)/vendor $(CFLAGS) $(WARN) $(UI_SRC) $(LIB) $(LDFLAGS) -o $@
+
+test-3ds: test-ui
+.PHONY: test-ui
+test-ui: $(BUILD)/test-ui
+	$< > $(BUILD)/screens.rgb

@@ -1,0 +1,61 @@
+{
+  "restaurant_name": "Chalos",
+  "lambda_checkout_url": "https://47druxc6pc6nxnm4t2bcwakb2i0urqxz.lambda-url.us-east-2.on.aws/",
+  "lambda_menu_url": "https://4doscouoaq5ic5f6kejvwk6wsu0evmza.lambda-url.us-east-2.on.aws/",
+  "locations": [
+    {"id": "downtown", "name": "Downtown (Mission and 1st)"},
+    {"id": "taraval", "name": "Taraval and 33rd"}
+  ],
+  "open_hours": {
+      "downtown": {
+        "monday":    [{"open": "08:00", "close": "18:00"}],
+        "tuesday":   [{"open": "08:00", "close": "18:00"}],
+        "wednesday": [{"open": "08:00", "close": "18:00"}],
+        "thursday":  [{"open": "08:00", "close": "18:00"}],
+        "friday":    [{"open": "08:00", "close": "18:00"}],
+        "saturday":  [],
+        "sunday":    []
+    },
+    "taraval": {
+        "monday":    [{"open": "08:00", "close": "15:00"}],
+        "tuesday":   [{"open": "08:00", "close": "15:00"}],
+        "wednesday": [{"open": "08:00", "close": "15:00"}],
+        "thursday":  [{"open": "08:00", "close": "15:00"}],
+        "friday":    [{"open": "08:00", "close": "15:00"}],
+        "saturday":  [{"open": "09:00", "close": "16:00"}],
+        "sunday":    []
+    }
+  },
+  "menus": {
+        "downtown": {
+            "empanadas": { "flavors": ["beef", "sweet beef", "spicy beef", "chicken", "spicy chicken", "corn", "ham and cheese", "onion and cheese", "spinach and cheese", "mushroom", "breakfast"] },
+            "breakfast_burrito": {
+                "types": ["regular", "bacon", "sausage"],
+                "salsas": ["mild", "spicy"],
+                "modifiers": ["avocado", "sour cream", "no cheese", "no pico"]
+            },
+            "chicken_sandwich": {
+                "versions": ["classic"],
+                "modifiers": ["no lettuce", "no tomatoes", "no onions", "add avocado", "add fried egg", "add cheese (swiss)"]
+            },
+            "coffee": {
+                "versions": ["Drip 12oz", "Drip 16oz", "Cold Brew - 12oz", "Cold Brew - 16oz"]
+            }
+        },
+        "taraval": {
+            "empanadas": { "flavors": ["beef", "sweet beef", "spicy beef", "chicken", "spicy chicken", "corn", "ham and cheese", "onion and cheese", "three cheeses", "spinach", "spinach and cheese", "spinach and creme", "mushroom", "provolone", "breakfast", "chalos"] },
+            "breakfast_burrito": {
+                "types": ["regular", "bacon", "sausage"],
+                "salsas": ["mild", "spicy"],
+                "modifiers": ["avocado", "sour cream", "no cheese", "no pico"]
+            },
+            "chicken_sandwich": {
+                "versions": ["classic", "spicy slaw"],
+                "modifiers": ["no lettuce", "no tomatoes", "no onions", "no aioli", "add avocado", "add fried egg", "add cheese (swiss)"]
+            },
+            "coffee": {
+                "versions": ["Drip 12oz", "Drip 16oz", "Cold Brew - 12oz", "Cold Brew - 16oz"]
+            }
+        }
+  }
+}

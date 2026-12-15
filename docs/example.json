@@ -1,0 +1,26 @@
+{
+  "config": {
+    "restaurant_name": "Chalos Demo",
+    "locations": [{"id": "demo-01", "name": "Demo Counter"}],
+    "open_hours": {"demo-01": {"monday": [{"open": "08:00", "close": "14:00"}]}},
+    "lambda_menu_url": "https://menu.example.invalid/",
+    "lambda_checkout_url": "https://checkout.example.invalid/"
+  },
+  "menu_request": {"location_id": "demo-01"},
+  "menu_response": {
+    "empanadas": {"flavors": ["Beef", "Spinach", "Corn"]},
+    "breakfast_burrito": {"types": ["regular"], "salsas": ["mild"], "modifiers": ["avocado", "no cheese"]},
+    "chicken_sandwich": {"versions": ["classic", "spicy slaw"]},
+    "coffee": {"versions": ["Small", "Large"]}
+  },
+  "checkout_request": {
+    "location_id": "demo-01",
+    "items": [
+      {"kind": "empanadas", "qty": 3, "details": {"flavors": {"Beef": 2, "Spinach": 1}}},
+      {"kind": "breakfast_burrito", "qty": 1, "details": {"type": "regular", "salsa": "mild", "modifiers": ["no cheese", "avocado"]}},
+      {"kind": "chicken_sandwich", "qty": 1, "details": {"version": "spicy slaw", "modifiers": ["no sauce"]}},
+      {"kind": "coffee", "qty": 1, "details": {"size": "Large"}}
+    ]
+  },
+  "checkout_response": {"checkout_url": "https://pay.example.invalid/demo?ref=01&source=cli"}
+}

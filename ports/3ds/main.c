@@ -103,7 +103,8 @@ int main(void)
         gfxExit();
         return 1;
     }
-    u64 allow_touch = 0;
+    u64 allow_touch = 0, slide_start = 0;
+    int slide_from = 0;
     start_request(CONFIG_REQUEST);
     while (aptMainLoop()) {
         gspWaitForVBlank();
@@ -141,11 +142,13 @@ int main(void)
             } else if (dirty) redraw();
             continue;
         }
+        size_t previous_row=app.cursor;
+        bool was_menu=app.screen==MENU;
         Action action;
         bool dispatch = dirty ? ui_action(&app, tap, &action) : input(keys, &action);
-        if (!dirty && app.screen == MENU && (keys & (KEY_DLEFT | KEY_DRIGHT)) && app.cursor<4) {
-            app.cursor ^= 1;
-            dirty = true;
+        if (!dirty && app.screen==MENU && (keys & (KEY_DLEFT | KEY_DRIGHT))) {
+            action = (keys & KEY_DLEFT) ? UP : DOWN;
+            dispatch = true;
         }
         if (dispatch) {
             if (app.screen == LOCATION && action == ACCEPT) {
@@ -154,8 +157,7 @@ int main(void)
             }
             Screen previous = app.screen;
             if (app.screen == MENU && (action == UP || action == DOWN)) {
-                static const size_t up[] = {4,4,0,1,2}, down[] = {2,3,4,4,0};
-                app.cursor = action == UP ? up[app.cursor] : down[app.cursor];
+                app.cursor = (app.cursor + (action == UP ? 3 : 1)) % 4;
                 app.notice = NULL;
             } else app_action(&app, action);
             /* A double-tap must not carry through to a destructive confirmation. */
@@ -166,6 +168,18 @@ int main(void)
                 continue;
             }
             dirty = true;
+        }
+        if (was_menu && app.screen==MENU && app.cursor!=previous_row) {
+            slide_from=((app.cursor+4-previous_row)%4==1)?81:-81;
+            slide_start=osGetTime();
+        }
+        if (app.screen!=MENU) slide_from=ui.slide=0;
+        if (slide_from) {
+            u64 elapsed=osGetTime()-slide_start;
+            int left=elapsed>=150?0:150-(int)elapsed;
+            ui.slide=slide_from*left*left/22500;
+            if (!ui.slide) slide_from=0;
+            dirty=true;
         }
         if (dirty) redraw();
     }

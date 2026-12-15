@@ -1,0 +1,7 @@
+Category photos from Chalos' online shop, https://chalossf.square.site/
+These are illustrative category photos. Rights remain with their owners.
+The fallback font is Rounded M+ 1c (see font-license.txt).
+The local Rodin variant uses rasterized glyphs from user-provided Fontworks
+FOT-RodinNTLG Pro M, DB and B. Keep this variant for personal testing.
+No Nintendo font files are bundled. Button symbols come from the device's
+shared font when available.

@@ -4,11 +4,13 @@
 #include <string.h>
 
 typedef unsigned Color;
-enum { WHITE=0xffffff, INK=0x454641, MUTED=0x716553, ORANGE=0xef7910,
-       TEAL=0x00acb0, BROWN=0x894118, BLUE=0x156676 };
+enum { WHITE=0xffffff, INK=0x45433f, MUTED=0x625b4e, ORANGE=0xf28b1b,
+       TEAL=0xe78316, BROWN=0x87470b, BLUE=0x554a35 };
 typedef struct { unsigned char advance, pixels[32*32]; } Glyph;
-typedef struct { unsigned char big[112*112*4], small[48*48*4]; } Icon;
-static struct { Glyph glyphs[4][95]; Icon icons[9]; } art;
+typedef struct { unsigned char banner[400*170*3], thumb[80*80*3]; } Icon;
+static struct { Glyph glyphs[4][95]; Icon icons[6]; } art;
+static unsigned char keys[4][256];
+static bool native[4];
 static uint16_t *frame;
 static int width;
 
@@ -18,6 +20,7 @@ bool ui_load(const char *path)
     if (!f) return false;
     bool ok = fread(&art, 1, sizeof art, f) == sizeof art && fgetc(f) == EOF;
     fclose(f);
+    for(unsigned k=0;k<4;k++) native[k]=system_button(k,keys[k]);
     return ok;
 }
 
@@ -50,14 +53,14 @@ static void box(int x,int y,int w,int h,int r,Color c,Color d)
         }
     }
 }
-static void icon(int id,int cx,int cy,int size)
+static void photo(int id,int left,int top,int size)
 {
-    const Icon *img = &art.icons[id];
-    int src = size<=48 ? 48 : 112;
-    const unsigned char *data = size<=48 ? img->small : img->big;
-    for (int y=0;y<size;y++) for (int x=0;x<size;x++) {
-        const unsigned char *p=data+4*((y*src/size)*src+x*src/size);
-        dot(cx-size/2+x,cy-size/2+y,(p[0]<<16)|(p[1]<<8)|p[2],p[3]);
+    const unsigned char *src=size?art.icons[id].thumb:art.icons[id].banner;
+    int w=size?size:400, h=size?size:170;
+    for(int y=0;y<h;y++) for(int x=0;x<w;x++) {
+        int offset=size?(y*80/size)*80+x*80/size:y*400+x;
+        const unsigned char *p=src+offset*3;
+        dot(left+x,top+y,(p[0]<<16)|(p[1]<<8)|p[2],255);
     }
 }
 static const Glyph *glyph(int f, unsigned char ch)
@@ -87,47 +90,34 @@ static void background(uint16_t *pixels,int w)
 {
     frame=pixels;
     width=w;
-    box(0,0,w,240,0,w==400?0xffedbd:0xf5f5ee,w==400?0xfff9e9:0xe1e5de);
-    for (int y=0;y<240;y+=8)
-        for (int x=y%16?4:0;x<w;x+=8) dot(x,y,0xb28b64,48);
+    box(0,0,w,240,0,0xfffce6,0xf1eab3);
 }
 static void header(const char *label)
 {
-    box(0,0,width,32,0,0xffb42b,0xf57d0c);
-    box(0,1,width,1,0,0xffdd72,0xffdd72);
-    box(0,31,width,2,0,0xcf6717,WHITE);
-    text(width/2,16,width-16,2,0xbd5b10,label);
-    text(width/2,15,width-16,2,WHITE,label);
-}
-static void canopy(void)
-{
-    for (int i=0;i<16;i++) {
-        bool orange=i%2==0;
-        box(i*25,-13,25,42,11,0xf4c180,0xe7ba7f);
-        box(i*25,-15,25,41,11,orange?0xffb627:WHITE,orange?0xf57a0f:0xfff2cb);
-        box(i*25,12,25,2,0,orange?0xd95d00:0xf1dbb3,orange?0xff9d1e:WHITE);
+    box(0,0,width,32,0,0xfaf9ef,0xe8e5cf);
+    box(0,31,width,2,0,0xbebaa0,0xeae6c3);
+    box(-14,-14,47,44,14,0xffbd58,0xee8213);
+    for(int j=0;j<3;j++) {
+        box(6,7+j*6,3,3,0,WHITE,WHITE);
+        box(11,7+j*6,13,3,0,WHITE,WHITE);
     }
+    text(171,15,262,2,INK,label);
 }
-static void badge(int id)
+static void prompt(int cx,int cy,int max,const char *key,const char *label)
 {
-    box(137,37,126,126,63,0xfad28d,0xe6ac5c);
-    box(138,36,124,124,62,WHITE,0xfff7d6);
-    box(142,40,116,116,58,0xffe5aa,WHITE);
-    box(144,42,112,112,56,0xfff7e0,WHITE);
-    icon(id,200,98,112);
-    for (int sign=-1;sign<=1;sign+=2) for(int i=0;i<3;i++) {
-        int x=200+sign*(77+(i%2)*15);
-        int y=70+i*27;
-        for(int j=-5;j<=5;j++) {
-            int r=j==0?5:(j==1||j==-1?2:0);
-            box(x-r,y+j,r*2+1,1,0,0xffbb31,0xffbb31);
-        }
+    int kw=!strcmp(key,"START")?48:17;
+    int f=measure(1,label)+kw+6>max?0:1;
+    int w=measure(f,label);
+    int x=cx-(kw+w+5)/2;
+    const char *letters="ABXY";
+    const char *k=strchr(letters,key[0]);
+    if(k && native[k-letters]) {
+        for(int j=0;j<256;j++) dot(x+j%16,cy-8+j/16,INK,keys[k-letters][j]);
+    } else {
+        box(x,cy-8,kw,17,8,0x696861,0x403f3c);
+        text(x+kw/2,cy,kw,0,WHITE,key);
     }
-}
-static int location_icon(const ch_location *loc)
-{
-    if (!strcmp(loc->id,"downtown")) return 5;
-    return !strcmp(loc->id,"taraval")?6:7;
+    text(x+kw+5+w/2,cy,max-kw-3,f,INK,label);
 }
 static const char *title(const App *a)
 {
@@ -140,7 +130,8 @@ static const char *title(const App *a)
 static void details(const App *a,const ch_item *d,const char *label)
 {
     const ch_menu *m=a->cart.menu;
-    icon(d->kind,76,119,112);
+    box(14,64,121,121,6,WHITE,0xdcd8bc);
+    photo(d->kind==CH_COFFEE && strstr(m->coffees.values[d->choice],"Cold")?4:(int)d->kind,19,69,111);
     text(264,51,254,2,BROWN,label);
     box(164,67,200,1,0,0xf3c993,0xf3c993);
     const ch_options *mods=&m->burrito_mods;
@@ -177,64 +168,58 @@ static void preview(const App *a,size_t i)
         if (!draw_qr(frame,a->link)) text(200,120,360,2,INK,"Unable to display QR");
         return;
     }
-    canopy();
-    char subtitle[150]="";
+    char info[150]="";
     const char *label=app_label(a,i);
-    int id=4;
-    if (a->screen==CART && i<a->cart.count) {
-        details(a,&a->cart.items[i],label);
+    const char *place=a->cart.location ? a->cart.location->name : "Chalos";
+    if ((a->screen==CART && i<a->cart.count) || a->screen==BURRITO_MOD || a->screen==SANDWICH_MOD) {
+        header(place);
+        if(a->screen==CART) details(a,&a->cart.items[i],label);
+        else details(a,&a->draft,title(a));
         return;
     }
-    if (a->screen==BURRITO_MOD || a->screen==SANDWICH_MOD) {
-        details(a,&a->draft,title(a));
-        return;
-    }
-    if (a->screen==LOCATION) {
-        id=location_icon(&a->config.locations[i]);
-        const ch_day *days=a->config.locations[i].days;
-        bool weekdays=days[0].count==1;
-        for(int day=1;day<5;day++)
-            if(days[day].count!=1 || days[day].windows[0].start!=days[0].windows[0].start ||
-               days[day].windows[0].end!=days[0].windows[0].end) weekdays=false;
-        if(weekdays) {
-            ch_window w=days[0].windows[0];
-            snprintf(subtitle,sizeof subtitle,"Mon - Fri   %02d:%02d - %02d:%02d",w.start/60,w.start%60,w.end/60,w.end%60);
-        } else strcpy(subtitle,"San Francisco, CA");
-        if(!days[5].count && !days[6].count)
-            text(200,225,378,0,MUTED,"Closed on weekends");
-        else if(days[5].count==1 && !days[6].count) {
-            ch_window sat=days[5].windows[0];
-            char weekend[80];
-            snprintf(weekend,sizeof weekend,"Sat   %02d:%02d - %02d:%02d     Sun   Closed",
-                     sat.start/60,sat.start%60,sat.end/60,sat.end%60);
-            text(200,225,378,0,MUTED,weekend);
+    if(a->screen==RESET || a->screen==CONFIRM || a->screen==CART ||
+       (a->screen==MENU && i==4)) {
+        header(title(a));
+        text(200,74,375,3,INK,a->screen==RESET || a->screen==CONFIRM?place:label);
+        snprintf(info,sizeof info,"%zu cart line%s",a->cart.count,a->cart.count==1?"":"s");
+        text(200,108,368,2,MUTED,info);
+        if(a->screen==RESET) text(200,146,368,1,BROWN,"Changing location clears your cart.");
+        else if(a->screen==CONFIRM) {
+            text(200,149,380,1,BROWN,"Send this cart to Chalos for a payment link?");
+            text(200,177,380,1,INK,"Review the total on your phone before paying.");
         }
-    } else if (a->screen==MENU && i<4) {
-        const ch_menu *m=a->cart.menu;
-        const ch_options *options[]={&m->flavors,&m->types,&m->sandwiches,&m->coffees};
-        const char *units[]={"flavor","burrito","sandwich","coffee"};
-        size_t n=options[i]->count;
-        id=(int)i;
-        snprintf(subtitle,sizeof subtitle,"%zu %s%s available",n,units[i],
-                 n==1?"":i==2?"es":"s");
-    } else if (a->screen==CONFIRM || a->screen==RESET) {
-        label=a->cart.location->name;
-        strcpy(subtitle,a->screen==RESET?"Changing location clears your cart.":"Send this cart to Chalos for a payment link?");
-    } else if (a->screen==CART || a->screen==MENU) {
-        snprintf(subtitle,sizeof subtitle,"%zu cart line%s",a->cart.count,a->cart.count==1?"":"s");
-    } else {
-        id=(int)a->category;
-        if (a->screen==FLAVOR)
-            snprintf(subtitle,sizeof subtitle,"%zu of %zu picked   /   %u of this flavor",a->picked,a->pack,a->draft.counts[i]);
-        else snprintf(subtitle,sizeof subtitle,"%s",a->cart.location->name);
+        return;
     }
-    badge(id);
-    text(200,179,380,3,BROWN,label);
-    text(200,205,380,1,INK,a->notice && i==a->cursor?a->notice:subtitle);
-    if (a->screen==FLAVOR)
-        text(200,226,380,0,MUTED,"Pick again for another of the same flavor");
-    if (a->screen==MENU || a->screen==CONFIRM)
-        text(200,226,380,0,MUTED,a->screen==MENU?a->cart.location->name:"Review the total on your phone before paying.");
+    int id=a->screen==LOCATION?5:a->screen==MENU?(int)i:(int)a->category;
+    if(a->screen==SIZE && strstr(label,"Cold")) id=4;
+    if(a->screen==PACK && i==3) id=5;
+    box(0,0,400,21,0,0xfdfdfa,0xe6e6e3);
+    box(0,20,400,2,0,0xb7b5aa,0xfaf9ee);
+    box(5,3,67,15,4,0x4388b3,0x236589);
+    text(38,10,62,0,WHITE,"Pickup");
+    text(227,10,300,0,INK,place);
+    box(0,22,400,24,0,0xe9e7d9,0xfaf9ec);
+    text(200,33,390,2,INK,label);
+    photo(id,0,46,0);
+    box(0,216,400,24,0,0xfffdf4,0xe4e0cc);
+    if(a->screen==LOCATION) {
+        const ch_day *d=a->config.locations[i].days;
+        bool same=d[0].count==1;
+        for(int j=1;j<5;j++)
+            if(d[j].count!=1 || d[j].windows[0].start!=d[0].windows[0].start ||
+               d[j].windows[0].end!=d[0].windows[0].end) same=false;
+        if(same && d[5].count<=1 && !d[6].count) {
+            ch_window w=d[0].windows[0], sat=d[5].windows[0];
+            char weekend[60]="Weekends closed";
+            if(d[5].count) snprintf(weekend,sizeof weekend,"Sat %02d:%02d-%02d:%02d   Sun closed",
+                sat.start/60,sat.start%60,sat.end/60,sat.end%60);
+            snprintf(info,sizeof info,"Mon-Fri %02d:%02d-%02d:%02d    %s",
+                     w.start/60,w.start%60,w.end/60,w.end%60,weekend);
+        } else strcpy(info,"San Francisco, CA");
+    } else if(a->screen==FLAVOR)
+        snprintf(info,sizeof info,"%zu of %zu picked    /    %u of this flavor",a->picked,a->pack,a->draft.counts[i]);
+    else snprintf(info,sizeof info,"Cart: %zu item%s",a->cart.count,a->cart.count==1?"":"s");
+    text(200,227,390,1,INK,a->notice && i==a->cursor?a->notice:info);
 }
 
 static int button(Ui *u,Control control,size_t row,int x,int y,int w,int h,bool focus)
@@ -243,37 +228,24 @@ static int button(Ui *u,Control control,size_t row,int x,int y,int w,int h,bool 
     u->buttons[index]=(Button){x,y,w,h,control,row};
     bool down=u->pressed==index+1 && !u->cancelled;
     if(focus) {
-        box(x-3,y-3,w+6,h+7,11,0x2ededd,0x009aa3);
-        box(x-1,y-1,w+2,h+3,9,WHITE,0xeaffff);
+        box(x-3,y-3,w+6,h+7,11,0xffb633,0xee7d0d);
+        box(x-1,y-1,w+2,h+3,9,WHITE,0xffdd8a);
     }
     if(!down) box(x,y+2,w,h,8,0xb6bdb8,0xa7aca7);
     if(down) y+=2;
-    box(x,y,w,h,8,down?TEAL:0xb8bbb7,focus?0x17b3b2:0x999f9b);
-    box(x+1,y+1,w-2,h-2,7,down?0x86e1dc:WHITE,down?0xe1fff8:focus?0xc4faf5:0xe1e5df);
+    box(x,y,w,h,8,down?TEAL:0xb8bbb7,focus?0xf29727:0x999f9b);
+    box(x+1,y+1,w-2,h-2,7,down?0xf1b14a:WHITE,down?0xffedb1:focus?0xffefbf:0xe1e5df);
     if(!down) box(x+4,y+2,w-8,2,1,WHITE,WHITE);
     return y+h/2;
 }
-static void focus_corners(int x,int y,int w,int h)
-{
-    for(int i=0;i<4;i++) {
-        int left=i%2==0, above=i<2;
-        int px=left?x-4:x+w+1, py=above?y-4:y+h+1;
-        box(px-1,py-(above?1:9),5,14,2,WHITE,WHITE);
-        box(px-(left?1:9),py-1,14,5,2,WHITE,WHITE);
-        box(px,py-(above?0:8),3,11,1,0x22e3e0,0x00a8b2);
-        box(px-(left?0:8),py,11,3,1,0x22e3e0,0x00a8b2);
-    }
-}
-
-static void nav(Ui *u,Control c,int x,int w,const char *label)
+static void nav(Ui *u,Control c,int x,int w,const char *key,const char *label)
 {
     int mid=button(u,c,0,x,204,w,31,false);
-    text(x+w/2,mid,w-6,1,c==DELETE_ITEM?0xb34825:INK,label);
+    prompt(x+w/2,mid,w-6,key,label);
 }
 static void footer(void)
 {
-    box(0,198,320,42,0,0xc6c9c4,0xf7f8f5);
-    box(0,199,320,2,0,WHITE,0xe6eae4);
+    box(0,198,320,1,0,0xd5ce9a,0xd5ce9a);
 }
 static void arrow(int x,int y,int sign)
 {
@@ -283,43 +255,59 @@ static void arrow(int x,int y,int sign)
     }
 }
 
+/* The selected box stays centered. Neighbours move focus, the centre opens. */
+static void shelf(Ui *u,const App *a,size_t focus)
+{
+    const ch_menu *m=a->cart.menu;
+    size_t counts[]={m->flavors.count,m->types.count,m->sandwiches.count,m->coffees.count};
+    const char *units[]={"flavors","types","versions","sizes"};
+    char summary[80];
+    if(counts[focus]==1) strcpy(summary,"1 option available");
+    else if(counts[focus]) snprintf(summary,sizeof summary,"%zu %s available",counts[focus],units[focus]);
+    else strcpy(summary,"Currently unavailable");
+    box(6,7,308,89,15,0xc9c5ad,0xb7b391);
+    box(7,6,306,88,14,WHITE,0xf4f4f1);
+    box(7,6,306,20,10,0xfca842,0xec841e);
+    box(7,17,306,9,0,0xf79932,0xec841e);
+    text(160,16,285,0,0x462500,"Chalos   /   Pickup menu");
+    text(160,46,292,3,INK,app_label(a,focus));
+    box(19,66,282,1,0,0xd1cfbd,0xd1cfbd);
+    text(160,80,282,1,MUTED,summary);
+    for(int step=-2;step<=2;step++) {
+        size_t index=(a->cursor+4+step)%4;
+        int cx=160+step*81+u->slide;
+        int distance=cx>160?cx-160:160-cx;
+        int zoom=distance>=81?0:(81-distance)*24/81;
+        int size=46+zoom, side=size+10;
+        if(zoom>12) box(cx-side/2-6,147-side/2-6,side+12,side+13,11,0xffb446,0xeb770b);
+        int mid=button(u,step?FOCUS:ROW,index,cx-side/2,147-side/2,side,side,false);
+        photo((int)index,cx-size/2,mid-size/2,size);
+    }
+    nav(u,PICKUP,5,100,"B","Locations");
+    nav(u,ROW,111,98,"A","Select");
+    u->buttons[u->count-1].row=a->cursor;
+    nav(u,CART_BUTTON,215,100,"X","Cart");
+}
 void ui_render(Ui *u,const App *a,uint16_t *top,uint16_t *bottom)
 {
     size_t focus=a->cursor;
     if(u->pressed && !u->cancelled) {
         Button b=u->buttons[u->pressed-1];
-        if(b.control==ROW) focus=b.row;
+        if(b.control==ROW || b.control==FOCUS) focus=b.row;
     }
     u->count=0;
     background(top,400);
     preview(a,focus);
     background(bottom,320);
+    if(a->screen==MENU) { shelf(u,a,focus); return; }
     header(title(a));
     footer();
     if(a->screen==QR) {
-        icon(8,160,76,68);
+        text(160,79,300,2,INK,a->cart.location->name);
         text(160,125,310,2,BROWN,"Scan with your phone to pay");
         text(160,152,310,1,INK,"Check the pickup location and total.");
         text(160,174,310,0,MUTED,"Payment status is shown on Square.");
-        nav(u,RETURN,54,212,"B   Return to cart");
-        return;
-    }
-    if(a->screen==MENU) {
-        for(int i=0;i<4;i++) {
-            int x=9+(i%2)*156,y=41+(i/2)*79;
-            int mid=button(u,ROW,i,x,y,146,70,focus==(size_t)i);
-            static const Color tints[]={0xffe6b2,0xffd8cc,0xdff3bb,0xcfeaff};
-            if (focus==(size_t)i) focus_corners(x,y,146,70);
-            else if (mid==y+35) box(x+2,y+2,142,66,6,WHITE,tints[i]);
-            icon(i,x+73,mid-10,48);
-            text(x+73,mid+20,139,1,INK,app_label(a,i));
-        }
-        char cart[32];
-        snprintf(cart,sizeof cart,"X    Cart (%zu)",a->cart.count);
-        nav(u,PICKUP,6,145,"B    Locations");
-        int cy=button(u,CART_BUTTON,0,163,204,151,31,a->cursor==4);
-        icon(4,188,cy,26);
-        text(249,cy,112,1,BLUE,cart);
+        nav(u,RETURN,54,212,"B","Return to cart");
         return;
     }
     size_t n=app_rows(a),first=a->cursor/4*4;
@@ -332,18 +320,20 @@ void ui_render(Ui *u,const App *a,uint16_t *top,uint16_t *bottom)
         int y=large?50+(int)i*71:40+(int)(i-first)*39;
         int mid=button(u,ROW,i,x,y,w,h,focus==i);
         const char *label=app_label(a,i);
-        if(focus==i) focus_corners(x,y,w,h);
+
         int offset=0;
         if(a->screen==LOCATION) {
-            icon(location_icon(&a->config.locations[i]),x+33,mid,large?48:30);
-            offset=24;
+            char num[12];
+            snprintf(num,sizeof num,"%02u",(unsigned)i+1);
+            text(x+24,mid,40,1,BROWN,num);
+            offset=12;
         } else if(mods && i+1<n) {
             box(x+10,mid-9,18,18,4,0x9fa7a0,WHITE);
             box(x+12,mid-7,14,14,3,WHITE,0xeeeeea);
             if(app_checked(a,i)) box(x+13,mid-6,12,12,3,0x38d9cf,TEAL);
             offset=12;
         } else if(a->screen==CART && i<a->cart.count) {
-            icon(a->cart.items[i].kind,x+24,mid,large?44:30);
+            photo(a->cart.items[i].kind,x+8,mid-(large?22:14),large?44:28);
             offset=16;
         } else if(a->screen==FLAVOR && a->draft.counts[i]) {
             char amount[16];
@@ -351,7 +341,7 @@ void ui_render(Ui *u,const App *a,uint16_t *top,uint16_t *bottom)
             text(x+23,mid,40,0,BLUE,amount);
             offset=16;
         }
-        text(160+offset,mid,w-40-2*offset,large?2:1,focus==i?BLUE:INK,label);
+        text(160+offset,mid,w-50-2*offset,large && a->screen!=LOCATION?2:1,focus==i?BLUE:INK,label);
         if(!mods || i+1==n) arrow(x+w-18,mid,1);
     }
     if(pages) {
@@ -360,29 +350,28 @@ void ui_render(Ui *u,const App *a,uint16_t *top,uint16_t *bottom)
         mid=button(u,NEXT_PAGE,0,288,73,29,84,false);
         arrow(298,mid,1);
     }
-    if(a->screen==LOCATION) nav(u,EXIT_APP,7,110,"START  Exit");
-    else nav(u,RETURN,7,106,a->screen==FLAVOR && a->picked?"B    Undo":"B    Back");
+    if(a->screen==LOCATION) nav(u,EXIT_APP,7,110,"START","Exit");
+    else nav(u,RETURN,7,106,"B",a->screen==FLAVOR && a->picked?"Undo":"Back");
     if(pages) {
         char page[32];
         snprintf(page,sizeof page,"%u / %u",(unsigned)(first/4+1),(unsigned)((n+3)/4));
         text(160,219,75,1,INK,page);
     }
     if(a->screen==CART && a->cursor<a->cart.count)
-        nav(u,DELETE_ITEM,204,109,"Y   Remove");
+        nav(u,DELETE_ITEM,204,109,"Y","Remove");
     else if(mods && a->cursor+1<n) {
         int cy=button(u,ROW,n-1,202,204,112,31,false);
         text(258,cy,106,1,BLUE,"Add to cart");
-    } else text(255,219,124,1,BLUE,"A   Select");
+    } else prompt(255,219,124,"A","Select");
 }
 
 void ui_status(Ui *u,Request req,const char *error,uint16_t *top,uint16_t *bottom)
 {
     u->count=0;
     background(top,400);
-    canopy();
-    badge(req==CHECKOUT_REQUEST?4:7);
-    text(200,181,380,3,BROWN,"Chalos Everywhere");
-    text(200,211,380,1,INK,error?"Connection problem":"Connecting to Chalos...");
+    text(146,117,126,3,INK,"Chalos");
+    text(256,117,140,3,ORANGE,"Everywhere");
+    text(200,164,380,1,MUTED,error?"Connection problem":"Connecting to Chalos...");
     background(bottom,320);
     header(req==CHECKOUT_REQUEST?"Square checkout":req==MENU_REQUEST?"Menu":"Pickup locations");
     footer();
@@ -394,11 +383,11 @@ void ui_status(Ui *u,Request req,const char *error,uint16_t *top,uint16_t *botto
         if(req==CHECKOUT_REQUEST) {
             text(160,119,306,1,INK,"A link may already exist.");
             text(160,146,306,1,INK,"Your cart is still here.");
-            nav(u,RETURN,60,200,"B   Return to cart");
+            nav(u,RETURN,60,200,"B","Return to cart");
         } else {
             text(160,120,304,1,INK,"Check internet access and the clock.");
-            nav(u,req==MENU_REQUEST?RETURN:EXIT_APP,7,142,req==MENU_REQUEST?"B   Locations":"START   Exit");
-            nav(u,RETRY,171,142,"A   Retry");
+            nav(u,req==MENU_REQUEST?RETURN:EXIT_APP,7,142,req==MENU_REQUEST?"B":"START",req==MENU_REQUEST?"Locations":"Exit");
+            nav(u,RETRY,171,142,"A","Retry");
         }
     }
 }
@@ -434,6 +423,9 @@ bool ui_action(App *a,Button b,Action *action)
 {
     size_t n=app_rows(a);
     switch(b.control) {
+    case FOCUS:
+        if(a->screen==MENU && b.row<4) { a->cursor=b.row; a->notice=NULL; }
+        return false;
     case ROW:
         if(b.row>=n) return false;
         a->cursor=b.row;

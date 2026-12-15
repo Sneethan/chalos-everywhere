@@ -8,9 +8,9 @@ This homebrew app requires internet. It fetches the location list at startup and
 
 [Pickup locations](screens/locations.png) · [Modifiers](screens/extras.png) · [Cart](screens/cart.png)
 
-These images come from the actual RGB565 renderer using offline test data on the host. The app still requires live data. The layout draws on the four large category controls and side arrows in [Nintendo’s 3DS System Settings manual](https://www.nintendo.com/eu/media/downloads/support_1/nintendo_3ds_14/Nintendo3DS_OperationsManual_UK.pdf#page=41) and the orange eShop identity in the [Nintendo 3DS operations manual](https://csassets.nintendo.com/noaext/image/private/t_KA_PDF/CTR_ops_eng?_a=DATAg1AAZAA0#page=16).
+These images come from the actual RGB565 renderer using offline test data on the host. The app still requires live data. The [reference footage](https://youtu.be/uYbc5t4LOvY?t=570) shows the eShop browsing shelf. This port uses the lower screen to browse categories while the upper screen shows a photo and the current selection. Photos represent categories. Availability comes from the live Chalos API.
 
-Hold a location or category to preview it above. Release to choose it or drag away to cancel. Tap the side arrows for another page. Use the bottom controls to go back, undo a flavor, finish modifiers or view the cart. Tap a cart line to inspect it and use **Remove** to delete it. A brief delay on entering the confirmation screen keeps a double-tap from creating a payment link or clearing the cart.
+Use left and right to move along the shelf. Tap a neighboring photo to center it, then tap the center or press A to open. Hold to preview and slide off a target to cancel. Tap the side arrows for another page. Use the bottom controls to go back, undo a flavor, finish modifiers or view the cart. Tap a cart line to inspect it and use **Remove** to delete it. A brief delay on entering the confirmation screen keeps a double-tap from creating a payment link or clearing the cart.
 
 ## Run
 
@@ -20,7 +20,7 @@ On a 3DS already set up for homebrew, extract `build/chalos-3ds.zip` to the SD c
 
 | Control | Action |
 | --- | --- |
-| D-pad up / down | Move through the grid or list. Left and right switch columns |
+| D-pad up / down | Move along the photo shelf or through a list |
 | A | Select, pick one flavor or toggle a modifier |
 | B | Go back, undo the last flavor pick or dismiss the QR |
 | X on menu | Review cart |
@@ -66,8 +66,17 @@ The error screen identifies socket, DNS, connection, timeout, TLS, HTTP or respo
 - [qr.c](../ports/3ds/qr.c) renders whole QR modules with four modules of white space on each side. It uses the [Nayuki C encoder v1.8.0](https://github.com/nayuki/QR-Code-generator/tree/v1.8.0/c), vendored with its MIT license. The renderer caps symbols at version 10. A 30-character live URL passed a host framebuffer decode test. Longer links can exceed the encoder limit. Scanning on physical hardware remains untested.
 
 
-### Replacing illustrations or type
+### Menu photography, type and button glyphs
 
-The [art folder](../ports/3ds/art) contains [Rounded M+ 1c Bold](https://github.com/google/fonts/tree/main/ofl/mplusrounded1c) under SIL OFL 1.1 and [Microsoft Fluent Emoji 3D](https://github.com/microsoft/fluentui-emoji) under MIT. The illustrations are placeholders. A dumpling represents empanadas and the two neighborhood icons distinguish pickup locations. Neither depicts the restaurant’s actual products or storefronts.
+The photos in [art/photos](../ports/3ds/art/photos) come from the [Chalos Square storefront](https://chalossf.square.site/?location=QNBGK4VFMB5P4#ZVA6HGSXLOJQTP7NVXNALUJD). [pack_art.py](../ports/3ds/pack_art.py) maps product image IDs to 400 × 170 banners and square thumbnails. It uses the trio and dozen photographs for empanadas, plus breakfast burrito, chicken Milanese, drip coffee and cold brew. Confirm photo and font permissions before redistribution.
 
-Supply square transparent PNGs at 256 × 256 or larger, using the filenames in [pack_art.py](../ports/3ds/pack_art.py). Replace `rounded.ttf` with a licensed rounded font if desired and update the license notices. The atlas currently covers printable ASCII and uses a question mark for unsupported bytes. Generated assets are checked in. To rebuild them with Pillow installed, run `python3 ports/3ds/pack_art.py`, then `make test-ui` and `make 3ds-docker`. Check small labels and glyph alignment after replacing the font.
+The checked-in atlas uses Rounded M+ 1c Bold. To build a personal copy with Fontworks Rodin, install Pillow and run the following from the repository root. The source OTFs stay outside the repo. The local pack in the ignored build directory takes precedence until moved aside.
+
+```sh
+python3 ports/3ds/pack_art.py --rodin-dir "/path/to/Fonts"
+make 3ds-docker
+make test-ui
+build/test-ui build/rodin/ui.bin > build/rodin/screens.rgb
+```
+
+Use `python3 ports/3ds/pack_art.py` without arguments to regenerate the portable pack. Labels use printable ASCII. The 3DS reads [U+E000 through U+E003](https://3dbrew.org/wiki/System_Font) at runtime via [pad.c](../ports/3ds/pad.c). Host previews and systems lacking the mapped symbols use circular letter prompts. START uses a drawn capsule. No system dump is needed.

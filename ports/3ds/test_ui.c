@@ -42,16 +42,21 @@ static void tap(int x,int y)
     Action action;
     if(ui_action(&a,b,&action)) app_action(&a,action);
 }
-int main(void)
+int main(int argc, char **argv)
 {
-    assert(ui_load("ports/3ds/art/ui.bin"));
+    assert(ui_load(argc>1?argv[1]:"ports/3ds/art/ui.bin"));
     assert(ch_parse_config(load("docs/live/config.json"),&a.config));
     assert(ch_parse_menu(load("docs/live/taraval.json"),&a.menu));
     capture();
     tap(100,145);
     assert(a.screen==MENU);
     capture();
-    tap(50,68);
+    for (int x=-81;x<=81;x+=9) {
+        ui.slide=x;
+        draw();
+    }
+    ui.slide=0;
+    tap(160,146);
     tap(140,91);
     assert(a.screen==FLAVOR && a.pack==3);
     tap(300,106);
@@ -61,7 +66,9 @@ int main(void)
     tap(50,219);
     assert(!a.picked);
     tap(100,52); tap(100,52); tap(100,96);
-    tap(253,74); tap(100,66); tap(100,68);
+    tap(241,147);
+    assert(a.screen==MENU && a.cursor==1);
+    tap(160,146); tap(100,66); tap(100,68);
     assert(a.screen==BURRITO_MOD);
     tap(100,52);
     capture();

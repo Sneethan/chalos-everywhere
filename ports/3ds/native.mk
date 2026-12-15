@@ -9,15 +9,20 @@ CTRU = $(DEVKITPRO)/libctru
 ARM = $(DEVKITPRO)/devkitARM/bin/arm-none-eabi-gcc
 TOOLS = $(DEVKITPRO)/tools/bin
 FLAGS = -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft -D__3DS__ -std=gnu11 -Os -Wall -Wextra -Werror
-SRC = $(P)/main.c $(P)/ui.c $(P)/network.c $(P)/https.c $(P)/app.c $(P)/qr.c $(OUT)/qr-lib.o core/src/cart.c core/src/json.c core/src/responses.c
-DATA = $(P)/amazon-root.pem $(P)/art/ui.bin $(P)/art/font-license.txt $(P)/art/emoji-license.txt
+SRC = $(P)/main.c $(P)/ui.c $(P)/pad.c $(P)/network.c $(P)/https.c $(P)/app.c $(P)/qr.c $(OUT)/qr-lib.o core/src/cart.c core/src/json.c core/src/responses.c
+UI_PACK = $(firstword $(wildcard build/rodin/ui.bin) $(P)/art/ui.bin)
+DATA = $(P)/amazon-root.pem $(UI_PACK) $(P)/art/font-license.txt $(P)/art/credits.txt
 PORTLIBS = $(DEVKITPRO)/portlibs/3ds
 
-$(NAME).3dsx: $(NAME).elf $(DATA)
-	mkdir -p $(OUT)/live-romfs
-	cp $(DATA) $(OUT)/live-romfs/
+.DEFAULT_GOAL := $(NAME).3dsx
+.PHONY: refresh-pack
+refresh-pack:
+
+$(NAME).3dsx: $(NAME).elf $(DATA) refresh-pack
+	mkdir -p $(OUT)/shop-romfs
+	cp $(DATA) $(OUT)/shop-romfs/
 	$(TOOLS)/smdhtool --create "Chalos Everywhere" "Live menu and Square checkout" "Chalos Everywhere" $(CTRU)/default_icon.png $(NAME).smdh
-	$(TOOLS)/3dsxtool $< $@ --smdh=$(NAME).smdh --romfs=$(OUT)/live-romfs
+	$(TOOLS)/3dsxtool $< $@ --smdh=$(NAME).smdh --romfs=$(OUT)/shop-romfs
 
 $(NAME).elf: $(SRC) $(wildcard $(P)/*.h $(P)/vendor/*.h core/include/*.h core/src/*.h) $(P)/native.mk
 	mkdir -p $(OUT)

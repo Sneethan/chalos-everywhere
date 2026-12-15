@@ -34,7 +34,7 @@ size_t app_rows(const App *a)
     const ch_menu *m = a->cart.menu;
     switch (a->screen) {
     case LOCATION: return a->config.count;
-    case MENU: return 5;
+    case MENU: return a->shelf_count;
     case PACK: return 4;
     case FLAVOR: return m->flavors.count;
     case TYPE: return m->types.count;
@@ -58,7 +58,7 @@ const char *app_label(const App *a, size_t row)
     const ch_menu *m = a->cart.menu;
     switch (a->screen) {
     case LOCATION: return a->config.locations[row].name;
-    case MENU: return categories[row];
+    case MENU: return categories[a->shelf[row]];
     case PACK: return pack_names[row];
     case FLAVOR: return m->flavors.values[row];
     case TYPE: return m->types.values[row];
@@ -184,22 +184,23 @@ void app_action(App *a, Action action)
     case LOCATION:
         a->cart.location = &a->config.locations[i];
         a->cart.menu = &a->menu;
+        /* Rows are transient. Only the kind identifies a category and its cart lines. */
+        a->shelf_count = 0;
+        if (a->menu.flavors.count) a->shelf[a->shelf_count++] = CH_EMPANADAS;
+        if (a->menu.types.count && a->menu.salsas.count) a->shelf[a->shelf_count++] = CH_BURRITO;
+        if (a->menu.sandwiches.count) a->shelf[a->shelf_count++] = CH_SANDWICH;
+        if (a->menu.coffees.count) a->shelf[a->shelf_count++] = CH_COFFEE;
+        if (!a->shelf_count) { change(a); a->notice = "No live items available"; break; }
         a->category = 0;
         browse(a);
         break;
     case MENU: {
         static const Screen flows[] = {PACK, TYPE, VERSION, SIZE};
-        if (i == 4) { go(a, CART, 0); break; }
         if (a->cart.count >= CH_ITEMS) { a->notice = "Cart full - remove an item"; break; }
         a->category = i;
         memset(&a->draft, 0, sizeof a->draft);
-        a->draft.kind = (ch_kind)i;
-        go(a, flows[i], 0);
-        if (!app_rows(a) || (i == 0 && !a->cart.menu->flavors.count) ||
-            (i == 1 && !a->cart.menu->salsas.count)) {
-            browse(a);
-            a->notice = "Unavailable here";
-        }
+        a->draft.kind = a->shelf[i];
+        go(a, flows[a->draft.kind], 0);
         break;
     }
     case PACK: a->pack = packs[i]; a->picked = 0; go(a, FLAVOR, 0); break;

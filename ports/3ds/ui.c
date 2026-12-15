@@ -8,9 +8,20 @@ enum { WHITE=0xffffff, INK=0x45433f, MUTED=0x625b4e, ORANGE=0xf28b1b,
        TEAL=0xe78316, BROWN=0x87470b, BLUE=0x554a35 };
 typedef struct { unsigned char advance, pixels[32*32]; } Glyph;
 typedef struct { unsigned char banner[400*170*3], thumb[80*80*3]; } Icon;
-static struct { Glyph glyphs[4][95]; Icon icons[6]; } art;
-static unsigned char keys[4][256];
-static bool native[4];
+typedef enum {
+    PHOTO_NONE = -1,
+#define PHOTO(slot, name, id, crop) PHOTO_##name = slot,
+#include "photos.def"
+#undef PHOTO
+    PHOTO_COUNT
+} Photo;
+/* Luminance and coverage, in the order emitted by pack_art.py. */
+static struct {
+    Glyph glyphs[4][95];
+    Icon icons[PHOTO_COUNT];
+    unsigned char face[4][20*20*2], start[52*20*2];
+    unsigned char logo[104][320][4];
+} art;
 static uint16_t *frame;
 static int width;
 
@@ -20,7 +31,6 @@ bool ui_load(const char *path)
     if (!f) return false;
     bool ok = fread(&art, 1, sizeof art, f) == sizeof art && fgetc(f) == EOF;
     fclose(f);
-    for(unsigned k=0;k<4;k++) native[k]=system_button(k,keys[k]);
     return ok;
 }
 
@@ -30,18 +40,43 @@ static Color mix(Color a, Color b, unsigned t)
     return ((((a&0xff00ff)*s+(b&0xff00ff)*t)>>8)&0xff00ff) |
            ((((a&0xff00)*s+(b&0xff00)*t)>>8)&0xff00);
 }
+static uint16_t rgb565(Color c)
+{
+    return ((c>>8)&0xf800)|((c>>5)&0x7e0)|((c>>3)&31);
+}
 static void dot(int x,int y,Color c,int alpha)
 {
     if ((unsigned)x >= (unsigned)width || (unsigned)y >= 240 || !alpha) return;
     uint16_t *p = frame + x*240+239-y;
     if (alpha < 255)
         c = mix(((*p&0xf800)<<8)|((*p&0x7e0)<<5)|((*p&31)<<3), c, alpha);
-    *p = ((c>>8)&0xf800)|((c>>5)&0x7e0)|((c>>3)&31);
+    *p = rgb565(c);
 }
 
 /* Rounded gradients with a one-pixel antialiased edge. */
 static void box(int x,int y,int w,int h,int r,Color c,Color d)
 {
+    /* Identical opaque columns are contiguous on the rotated LCD. */
+    if(y>=0 && y+h<=240 && w>2*r) {
+        int first=x+r<0?0:x+r, end=x+w-r>width?width:x+w-r;
+        uint16_t column[240];
+        for(int j=0;j<h;j++) column[h-1-j]=rgb565(mix(c,d,j*256/h));
+        for(int i=first;i<end;i++)
+            memcpy(frame+i*240+240-y-h,column,h*sizeof(*column));
+        if(!r) return;
+        for(int j=0;j<h;j++) {
+            int dy=j<r?r-j:j>=h-r?j-h+r+1:0;
+            Color shade=mix(c,d,j*256/h);
+            for(int i=0;i<r;i++) {
+                int dist=(r-i)*(r-i)+dy*dy-r*r;
+                if(dist>=2*r) continue;
+                int alpha=dist<=0?255:255-dist*255/(2*r);
+                dot(x+i,y+j,shade,alpha);
+                dot(x+w-1-i,y+j,shade,alpha);
+            }
+        }
+        return;
+    }
     for (int j=0;j<h;j++) {
         int dy = j<r ? r-j : j>=h-r ? j-h+r+1 : 0;
         Color shade = mix(c,d,j*256/h);
@@ -53,14 +88,84 @@ static void box(int x,int y,int w,int h,int r,Color c,Color d)
         }
     }
 }
-static void photo(int id,int left,int top,int size)
+static Photo coffee_photo(const char *name)
 {
-    const unsigned char *src=size?art.icons[id].thumb:art.icons[id].banner;
+    if (!strcmp(name,"Drip 12oz") || !strcmp(name,"Drip 16oz")) return PHOTO_DRIP;
+    if (!strcmp(name,"Cold Brew - 12oz") || !strcmp(name,"Cold Brew - 16oz")) return PHOTO_COLD_BREW;
+    return PHOTO_NONE;
+}
+
+/* The service provides labels, not Square photo IDs. Match known options
+   exactly. Category art must represent something on the selected menu. */
+static Photo match_photo(ch_kind kind,const char *option)
+{
+    switch (kind) {
+    case CH_COFFEE: return coffee_photo(option);
+    case CH_BURRITO:
+        if (!strcmp(option,"regular") || !strcmp(option,"bacon") || !strcmp(option,"sausage"))
+            return PHOTO_BURRITO;
+        break;
+    case CH_SANDWICH:
+        if (!strcmp(option,"classic") || !strcmp(option,"spicy slaw")) return PHOTO_SANDWICH;
+        break;
+    case CH_EMPANADAS: return PHOTO_EMPANADAS;
+    }
+    return PHOTO_NONE;
+}
+
+static Photo category_photo(const ch_menu *m,ch_kind kind)
+{
+    if (kind==CH_EMPANADAS) return PHOTO_EMPANADAS;
+    const ch_options *list=kind==CH_BURRITO?&m->types:kind==CH_SANDWICH?&m->sandwiches:&m->coffees;
+    Photo selected=PHOTO_NONE;
+    for (size_t i=0;i<list->count;i++) {
+        Photo id=match_photo(kind,list->values[i]);
+        if (id==PHOTO_DRIP) return id;
+        if (id!=PHOTO_NONE) selected=id;
+    }
+    return selected;
+}
+
+static Photo item_photo(const ch_menu *m,const ch_item *d)
+{
+    if (d->kind==CH_EMPANADAS) {
+        unsigned total=0;
+        for (size_t i=0;i<m->flavors.count;i++) total+=d->counts[i];
+        return total==13?PHOTO_PLATTER:PHOTO_EMPANADAS;
+    }
+    const ch_options *list=d->kind==CH_BURRITO?&m->types:d->kind==CH_SANDWICH?&m->sandwiches:&m->coffees;
+    return d->choice<list->count?match_photo(d->kind,list->values[d->choice]):PHOTO_NONE;
+}
+
+static void text(int center,int y,int max,int f,Color color,const char *s);
+static void photo(Photo id,int left,int top,int size)
+{
     int w=size?size:400, h=size?size:170;
-    for(int y=0;y<h;y++) for(int x=0;x<w;x++) {
-        int offset=size?(y*80/size)*80+x*80/size:y*400+x;
+    int r=width==400?0:size/7;
+    if (id==PHOTO_NONE) {
+        box(left,top,w,h,r,0xf9f6e9,0xeae5cd);
+        text(left+w/2,top+h/2,w-4,size?0:2,MUTED,size?"-":"Photo unavailable");
+        return;
+    }
+    const unsigned char *src=size?art.icons[id].thumb:art.icons[id].banner;
+    if(!size) {
+        for(int y=0;y<h;y++) for(int x=0;x<w;x++,src+=3)
+            frame[x*240+239-top-y]=rgb565((src[0]<<16)|(src[1]<<8)|src[2]);
+        return;
+    }
+    /* Compute the source mapping once per axis, including clipped tiles. */
+    int coord[240];
+    for(int i=0;i<size;i++) coord[i]=i*80/size;
+    int start=left<0?-left:0, end=left+w>width?width-left:w;
+    for(int y=0;y<h;y++) for(int x=start;x<end;x++) {
+        int dx=x<r?r-x:x>=w-r?x-w+r+1:0;
+        int dy=y<r?r-y:y>=h-r?y-h+r+1:0;
+        int dist=dx*dx+dy*dy-r*r;
+        if(r && dist>=2*r) continue;
+        int alpha=dist<=0?255:255-dist*255/(2*r);
+        int offset=coord[y]*80+coord[x];
         const unsigned char *p=src+offset*3;
-        dot(left+x,top+y,(p[0]<<16)|(p[1]<<8)|p[2],255);
+        dot(left+x,top+y,(p[0]<<16)|(p[1]<<8)|p[2],alpha);
     }
 }
 static const Glyph *glyph(int f, unsigned char ch)
@@ -96,28 +201,52 @@ static void header(const char *label)
 {
     box(0,0,width,32,0,0xfaf9ef,0xe8e5cf);
     box(0,31,width,2,0,0xbebaa0,0xeae6c3);
-    box(-14,-14,47,44,14,0xffbd58,0xee8213);
-    for(int j=0;j<3;j++) {
-        box(6,7+j*6,3,3,0,WHITE,WHITE);
-        box(11,7+j*6,13,3,0,WHITE,WHITE);
+    text(width/2,15,width==400?298:304,2,INK,label);
+}
+
+static void battery(const Ui *u)
+{
+    if(!u->battery_known) return;
+    box(390,8,4,6,1,0x86847c,0x504d45);
+    box(364,4,27,14,3,0x858681,0x44453f);
+    box(365,5,25,12,2,WHITE,0xd9d9d4);
+    box(367,7,21,8,1,0xbabcb5,0xeaeae7);
+    unsigned n=u->battery_level;
+    Color hi=n<=1?0xf97358:0xffc454,lo=n<=1?0xc43820:0xe78016;
+    if(n) box(367,7,(int)n*4+1,8,1,hi,lo);
+    if(u->charging) {
+        for(int y=0;y<11;y++) {
+            int x=377+(y<5?1-y/2:2-(y-5)/2);
+            box(x-1,5+y,y==5?6:3,1,0,0x423925,0x423925);
+        }
     }
-    text(171,15,262,2,INK,label);
+}
+
+static void bar(const char *place)
+{
+    box(0,0,400,21,0,0xfdfdfa,0xe6e6e3);
+    box(0,20,400,2,0,0xb7b5aa,0xfaf9ee);
+    box(5,2,64,17,8,0x4d92b8,0x24618e);
+    box(6,3,62,15,7,0x407fa9,0x236492);
+    box(13,3,48,1,0,0x89bedd,0x89bedd);
+    text(37,10,56,0,WHITE,"Pickup");
+    text(200,10,250,1,INK,place);
 }
 static void prompt(int cx,int cy,int max,const char *key,const char *label)
 {
-    int kw=!strcmp(key,"START")?48:17;
-    int f=measure(1,label)+kw+6>max?0:1;
-    int w=measure(f,label);
-    int x=cx-(kw+w+5)/2;
     const char *letters="ABXY";
     const char *k=strchr(letters,key[0]);
-    if(k && native[k-letters]) {
-        for(int j=0;j<256;j++) dot(x+j%16,cy-8+j/16,INK,keys[k-letters][j]);
-    } else {
-        box(x,cy-8,kw,17,8,0x696861,0x403f3c);
-        text(x+kw/2,cy,kw,0,WHITE,key);
-    }
-    text(x+kw+5+w/2,cy,max-kw-3,f,INK,label);
+    const unsigned char *pixels=k ? art.face[k-letters] : art.start;
+    int kw=k ? 20 : 52;
+    int gap=5;
+    int available=max-kw-gap;
+    int f=measure(1,label)>available ? 0 : 1;
+    int w=measure(f,label);
+    if(w>available) w=available;
+    int x=cx-(kw+gap+w)/2;
+    for(int y=0;y<20;y++) for(int i=0;i<kw;i++,pixels+=2)
+        dot(x+i,cy-10+y,pixels[0]*0x010101u,pixels[1]);
+    text(x+kw+gap+w/2,cy,available,f,INK,label);
 }
 static const char *title(const App *a)
 {
@@ -130,8 +259,8 @@ static const char *title(const App *a)
 static void details(const App *a,const ch_item *d,const char *label)
 {
     const ch_menu *m=a->cart.menu;
-    box(14,64,121,121,6,WHITE,0xdcd8bc);
-    photo(d->kind==CH_COFFEE && strstr(m->coffees.values[d->choice],"Cold")?4:(int)d->kind,19,69,111);
+    box(14,64,121,121,0,WHITE,0xdcd8bc);
+    photo(item_photo(m,d),19,69,111);
     text(264,51,254,2,BROWN,label);
     box(164,67,200,1,0,0xf3c993,0xf3c993);
     const ch_options *mods=&m->burrito_mods;
@@ -164,7 +293,13 @@ static void details(const App *a,const ch_item *d,const char *label)
 static void preview(const App *a,size_t i)
 {
     if (a->screen==QR) {
-        box(0,0,400,240,0,WHITE,WHITE);
+        /* The bevel sits entirely outside the white four-module quiet zone. */
+        box(89,11,222,222,17,0xead08a,0xc9ac65);
+        box(89,9,222,222,17,0xf7a134,0xc26508);
+        box(90,10,220,219,16,0xffdf90,0xf78c13);
+        box(92,12,216,215,14,0xffb435,0xec7710);
+        box(96,16,208,208,10,0xd8750b,0xffda82);
+        box(98,18,204,204,8,WHITE,WHITE);
         if (!draw_qr(frame,a->link)) text(200,120,360,2,INK,"Unable to display QR");
         return;
     }
@@ -177,8 +312,7 @@ static void preview(const App *a,size_t i)
         else details(a,&a->draft,title(a));
         return;
     }
-    if(a->screen==RESET || a->screen==CONFIRM || a->screen==CART ||
-       (a->screen==MENU && i==4)) {
+    if(a->screen==RESET || a->screen==CONFIRM || a->screen==CART) {
         header(title(a));
         text(200,74,375,3,INK,a->screen==RESET || a->screen==CONFIRM?place:label);
         snprintf(info,sizeof info,"%zu cart line%s",a->cart.count,a->cart.count==1?"":"s");
@@ -190,14 +324,14 @@ static void preview(const App *a,size_t i)
         }
         return;
     }
-    int id=a->screen==LOCATION?5:a->screen==MENU?(int)i:(int)a->category;
-    if(a->screen==SIZE && strstr(label,"Cold")) id=4;
-    if(a->screen==PACK && i==3) id=5;
-    box(0,0,400,21,0,0xfdfdfa,0xe6e6e3);
-    box(0,20,400,2,0,0xb7b5aa,0xfaf9ee);
-    box(5,3,67,15,4,0x4388b3,0x236589);
-    text(38,10,62,0,WHITE,"Pickup");
-    text(227,10,300,0,INK,place);
+    Photo id=PHOTO_PLATTER;
+    if(a->screen==MENU) id=category_photo(&a->menu,a->shelf[i]);
+    else if(a->screen==TYPE || a->screen==VERSION || a->screen==SIZE)
+        id=match_photo(a->draft.kind,label);
+    else if(a->screen==SALSA) id=item_photo(&a->menu,&a->draft);
+    else if(a->screen==PACK) id=!strcmp(label,"13 empanadas")?PHOTO_PLATTER:PHOTO_EMPANADAS;
+    else if(a->screen==FLAVOR) id=a->pack==13?PHOTO_PLATTER:PHOTO_EMPANADAS;
+    bar(place);
     box(0,22,400,24,0,0xe9e7d9,0xfaf9ec);
     text(200,33,390,2,INK,label);
     photo(id,0,46,0);
@@ -240,12 +374,22 @@ static int button(Ui *u,Control control,size_t row,int x,int y,int w,int h,bool 
 }
 static void nav(Ui *u,Control c,int x,int w,const char *key,const char *label)
 {
-    int mid=button(u,c,0,x,204,w,31,false);
-    prompt(x+w/2,mid,w-6,key,label);
+    bool primary=!key[0] || key[0]=='A';
+    int index=u->count++;
+    u->buttons[index]=(Button){x,202,w,36,c,0};
+    bool down=u->pressed==index+1 && !u->cancelled;
+    int y=down?205:202, mid=y+16;
+    box(x,205,w,33,8,0xaba99d,0x8a897f);
+    box(x,y,w,33,8,primary?0xf2a337:0xb1b4ae,primary?0xd57a10:0x858e90);
+    box(x+1,y+1,w-2,31,7,WHITE,primary?0xffc85c:0xd0d6d7);
+    box(x+2,y+2,w-4,29,6,down?0xf3ab38:WHITE,down?0xffe39c:primary?0xffdf8a:0xe1e6e7);
+    if (*key) prompt(x+w/2,mid,w-6,key,label);
+    else text(x+w/2,mid,w-6,1,INK,label);
 }
 static void footer(void)
 {
-    box(0,198,320,1,0,0xd5ce9a,0xd5ce9a);
+    box(0,198,320,42,0,0xfff9dd,0xebe2be);
+    box(0,198,320,1,0,0xd5c99d,0xd5c99d);
 }
 static void arrow(int x,int y,int sign)
 {
@@ -255,6 +399,84 @@ static void arrow(int x,int y,int sign)
     }
 }
 
+/* Travel first, then let the focus frame grow and settle. Zero is
+ * the resting state so a zero-initialized Ui is ready to draw. */
+bool ui_motion(Ui *u,int from,uint64_t ms)
+{
+    u->slide=0;
+    u->ring=0;
+    if(ms<210) {
+        int t=(int)ms;
+        int remain=210-t;
+        u->slide=(int)((int64_t)from*remain*remain*(210+2*t)/(210*210*210));
+        u->ring=-1;
+    } else if(ms<330) {
+        int t=(int)ms-210;
+        u->ring=t<75 ? 1+t*7/75 : 8-(t-75)*2/45;
+    }
+    return ms<330;
+}
+
+/* Repaint just the animated band using the same gradient as background(). */
+static void clear_band(uint16_t *bottom,int x,int w,int y,int end)
+{
+    frame=bottom;
+    width=320;
+    uint16_t column[240];
+    for(int j=y;j<end;j++) column[end-j-1]=rgb565(mix(0xfffce6,0xf1eab3,j*256/240));
+    for(int i=x;i<x+w;i++) memcpy(bottom+i*240+240-end,column,(end-y)*sizeof(*column));
+}
+
+static void shelf_footer(Ui *u,const App *a)
+{
+    footer();
+    nav(u,PICKUP,5,112,"B","Locations");
+    nav(u,ROW,121,92,"A","Select");
+    u->buttons[u->count-1].row=a->cursor;
+    nav(u,CART_BUTTON,219,96,"X","Cart");
+}
+
+static void draw_tiles(Ui *u,const App *a,uint16_t *bottom)
+{
+    clear_band(bottom,0,320,98,198);
+    u->count=0;
+    const ch_menu *m=a->cart.menu;
+    /* Draw neighbours around the visible centre as the target moves. */
+    int count=(int)a->shelf_count;
+    int reach=count>1 ? 3 : 0;
+    int center=-u->slide/81;
+    for(int step=center-reach;step<=center+reach;step++) {
+        int index=((int)a->cursor+step)%count;
+        if(index<0) index+=count;
+        int cx=160+step*81+u->slide;
+        if (cx < -40 || cx >= 360) continue;
+        int distance=cx>160?cx-160:160-cx;
+        int zoom=distance>=81?0:(81-distance)*24/81;
+        int size=46+zoom, side=size+10;
+        if(!step && !u->slide && u->ring>=0) {
+            int r=u->ring ? u->ring : 6;
+            int x=cx-side/2-r, y=147-side/2-r, w=side+2*r;
+            box(x,y+1,w,w,9+r,0xffaf17,0xe97608);
+            box(x,y,w,w,9+r,0xffce38,0xf68a06);
+            if(r>=4) box(x+10+r,y+1,w-20-2*r,2,1,0xffed93,0xffd053);
+        }
+        int mid=button(u,step?FOCUS:ROW,index,cx-side/2,147-side/2,side,side,false);
+        photo(category_photo(m,a->shelf[index]),cx-size/2,mid-size/2,size);
+    }
+}
+
+/* Animation frames reuse the stationary footer from the full menu draw. */
+void ui_tiles(Ui *u,const App *a,uint16_t *bottom)
+{
+    if(u->count<3) { draw_tiles(u,a,bottom); shelf_footer(u,a); return; }
+    Button controls[3];
+    memcpy(controls,u->buttons+u->count-3,sizeof controls);
+    draw_tiles(u,a,bottom);
+    controls[1].row=a->cursor;
+    memcpy(u->buttons+u->count,controls,sizeof controls);
+    u->count+=3;
+}
+
 /* The selected box stays centered. Neighbours move focus, the centre opens. */
 static void shelf(Ui *u,const App *a,size_t focus)
 {
@@ -262,8 +484,9 @@ static void shelf(Ui *u,const App *a,size_t focus)
     size_t counts[]={m->flavors.count,m->types.count,m->sandwiches.count,m->coffees.count};
     const char *units[]={"flavors","types","versions","sizes"};
     char summary[80];
-    if(counts[focus]==1) strcpy(summary,"1 option available");
-    else if(counts[focus]) snprintf(summary,sizeof summary,"%zu %s available",counts[focus],units[focus]);
+    ch_kind kind=a->shelf[focus];
+    if(counts[kind]==1) strcpy(summary,"1 option available");
+    else if(counts[kind]) snprintf(summary,sizeof summary,"%zu %s available",counts[kind],units[kind]);
     else strcpy(summary,"Currently unavailable");
     box(6,7,308,89,15,0xc9c5ad,0xb7b391);
     box(7,6,306,88,14,WHITE,0xf4f4f1);
@@ -273,20 +496,8 @@ static void shelf(Ui *u,const App *a,size_t focus)
     text(160,46,292,3,INK,app_label(a,focus));
     box(19,66,282,1,0,0xd1cfbd,0xd1cfbd);
     text(160,80,282,1,MUTED,summary);
-    for(int step=-2;step<=2;step++) {
-        size_t index=(a->cursor+4+step)%4;
-        int cx=160+step*81+u->slide;
-        int distance=cx>160?cx-160:160-cx;
-        int zoom=distance>=81?0:(81-distance)*24/81;
-        int size=46+zoom, side=size+10;
-        if(zoom>12) box(cx-side/2-6,147-side/2-6,side+12,side+13,11,0xffb446,0xeb770b);
-        int mid=button(u,step?FOCUS:ROW,index,cx-side/2,147-side/2,side,side,false);
-        photo((int)index,cx-size/2,mid-size/2,size);
-    }
-    nav(u,PICKUP,5,100,"B","Locations");
-    nav(u,ROW,111,98,"A","Select");
-    u->buttons[u->count-1].row=a->cursor;
-    nav(u,CART_BUTTON,215,100,"X","Cart");
+    draw_tiles(u,a,frame);
+    shelf_footer(u,a);
 }
 void ui_render(Ui *u,const App *a,uint16_t *top,uint16_t *bottom)
 {
@@ -298,6 +509,7 @@ void ui_render(Ui *u,const App *a,uint16_t *top,uint16_t *bottom)
     u->count=0;
     background(top,400);
     preview(a,focus);
+    battery(u);
     background(bottom,320);
     if(a->screen==MENU) { shelf(u,a,focus); return; }
     header(title(a));
@@ -333,7 +545,7 @@ void ui_render(Ui *u,const App *a,uint16_t *top,uint16_t *bottom)
             if(app_checked(a,i)) box(x+13,mid-6,12,12,3,0x38d9cf,TEAL);
             offset=12;
         } else if(a->screen==CART && i<a->cart.count) {
-            photo(a->cart.items[i].kind,x+8,mid-(large?22:14),large?44:28);
+            photo(item_photo(a->cart.menu,&a->cart.items[i]),x+8,mid-(large?22:14),large?44:28);
             offset=16;
         } else if(a->screen==FLAVOR && a->draft.counts[i]) {
             char amount[16];
@@ -346,9 +558,11 @@ void ui_render(Ui *u,const App *a,uint16_t *top,uint16_t *bottom)
     }
     if(pages) {
         int mid=button(u,PREV_PAGE,0,3,73,29,84,false);
-        arrow(19,mid,-1);
+        text(17,mid-15,22,0,MUTED,"L");
+        arrow(19,mid+9,-1);
         mid=button(u,NEXT_PAGE,0,288,73,29,84,false);
-        arrow(298,mid,1);
+        text(302,mid-15,22,0,MUTED,"R");
+        arrow(298,mid+9,1);
     }
     if(a->screen==LOCATION) nav(u,EXIT_APP,7,110,"START","Exit");
     else nav(u,RETURN,7,106,"B",a->screen==FLAVOR && a->picked?"Undo":"Back");
@@ -360,24 +574,62 @@ void ui_render(Ui *u,const App *a,uint16_t *top,uint16_t *bottom)
     if(a->screen==CART && a->cursor<a->cart.count)
         nav(u,DELETE_ITEM,204,109,"Y","Remove");
     else if(mods && a->cursor+1<n) {
-        int cy=button(u,ROW,n-1,202,204,112,31,false);
-        text(258,cy,106,1,BLUE,"Add to cart");
-    } else prompt(255,219,124,"A","Select");
+        nav(u,ROW,204,109,"","Add to cart");
+        u->buttons[u->count-1].row=n-1;
+    } else if(n) {
+        nav(u,ROW,204,109,"A","Select");
+        u->buttons[u->count-1].row=a->cursor;
+    }
+}
+
+/* A paper takeaway bag hops twice, then rests. No network state or
+ * menu data is read while the request thread owns those objects. */
+void ui_loading(uint16_t *bottom,uint64_t elapsed)
+{
+    clear_band(bottom,116,88,39,133);
+    int t=elapsed%1440;
+    int hop=t<480 ? t : t<840 ? t-480 : 0;
+    int span=t<480 ? 480 : 360;
+    int lift=4*hop*(span-hop)*(t<480?15:7)/(span*span);
+    int squash=t>=480 && t<540 ? 3 : t>=840 && t<920 ? 2 : 0;
+    int y=76-lift+squash, h=44-squash;
+    int w=48+squash*2, x=160-w/2;
+    box(131+lift/2,121,58-lift,6,3,0xe2d39a,0xeee1ad);
+    box(146,y-16,28,26,12,0xc36910,0xf09b21);
+    box(149,y-13,22,21,9,0xfffcdf,0xf9f5d3);
+    box(x,y,w,h,5,0xe78a13,0xb85c0e);
+    box(x+1,y+1,w-2,h-3,4,0xffc13d,0xf28813);
+    box(x+2,y+2,w-4,4,2,0xffe48a,0xffd455);
+    for(int k=0;k<5;k++)
+        box(x+4+k*8,y+8,4,4,2,0xffdb75,0xffc758);
+    text(160,y+h/2+4,36,3,0xd97809,"C");
+    text(160,y+h/2+3,36,3,WHITE,"C");
+    clear_band(bottom,128,64,172,192);
+    for(int i=0;i<3;i++) {
+        int phase=(t+1440-i*160)%1440;
+        int bounce=phase<400 ? phase*(400-phase)/8000 : 0;
+        Color c=bounce ? ORANGE : 0xd4b976;
+        box(140+i*16,180-bounce,8,8,4,c,c);
+    }
 }
 
 void ui_status(Ui *u,Request req,const char *error,uint16_t *top,uint16_t *bottom)
 {
     u->count=0;
     background(top,400);
-    text(146,117,126,3,INK,"Chalos");
-    text(256,117,140,3,ORANGE,"Everywhere");
-    text(200,164,380,1,MUTED,error?"Connection problem":"Connecting to Chalos...");
+    battery(u);
+    for(int y=0;y<104;y++) for(int x=0;x<320;x++) {
+        const unsigned char *p=art.logo[y][x];
+        dot(x+40,y+48,(p[0]<<16)|(p[1]<<8)|p[2],p[3]);
+    }
+    text(200,180,380,1,MUTED,error?"Connection problem":"Connecting to Chalos...");
     background(bottom,320);
     header(req==CHECKOUT_REQUEST?"Square checkout":req==MENU_REQUEST?"Menu":"Pickup locations");
     footer();
     if(!error) {
-        text(160,108,302,2,INK,req==CHECKOUT_REQUEST?"Creating payment link...":"Loading...");
-        text(160,142,300,1,MUTED,"Please wait");
+        text(160,151,302,2,INK,req==CHECKOUT_REQUEST?"Creating payment link":
+             req==MENU_REQUEST?"Loading menu":"Finding pickup locations");
+        ui_loading(bottom,0);
     } else {
         text(160,82,308,2,BROWN,error);
         if(req==CHECKOUT_REQUEST) {
@@ -419,12 +671,31 @@ bool ui_touch(Ui *u,int x,int y,bool down,bool held,Button *release)
     return false;
 }
 
+/* Positive Y points up on the 3DS. Use hysteresis so small movements
+ * around the engagement threshold cannot generate repeated presses. */
+int ui_circle(CirclePad *pad,bool shelf,int x,int y,uint64_t now)
+{
+    int axis=shelf ? x : -y;
+    int dir=axis<0 ? -1 : 1;
+    int magnitude=axis*dir;
+    if(magnitude<40) pad->direction=0;
+    if(dir!=pad->direction) {
+        if(magnitude<65) return 0;
+        pad->direction=dir;
+        pad->repeat_at=now+360;
+    } else {
+        if(now<pad->repeat_at) return 0;
+        pad->repeat_at=now+(shelf ? 220 : 145);
+    }
+    return dir;
+}
+
 bool ui_action(App *a,Button b,Action *action)
 {
     size_t n=app_rows(a);
     switch(b.control) {
     case FOCUS:
-        if(a->screen==MENU && b.row<4) { a->cursor=b.row; a->notice=NULL; }
+        if(a->screen==MENU && b.row<a->shelf_count) { a->cursor=b.row; a->notice=NULL; }
         return false;
     case ROW:
         if(b.row>=n) return false;
@@ -434,7 +705,8 @@ bool ui_action(App *a,Button b,Action *action)
         return true;
     case PREV_PAGE: case NEXT_PAGE: {
         size_t pages=(n+3)/4;
-        if(!pages) return false;
+        if(pages<2) return false;
+        a->notice=NULL;
         a->cursor=((a->cursor/4+(b.control==NEXT_PAGE?1:pages-1))%pages)*4;
         return false;
     }

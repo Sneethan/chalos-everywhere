@@ -9,7 +9,8 @@ bool draw_qr(uint16_t *frame, const char *url)
     if (!qrcodegen_encodeText(url, work, code, qrcodegen_Ecc_MEDIUM,
                             1, 10, qrcodegen_Mask_AUTO, true)) return false;
     int modules = qrcodegen_getSize(code);
-    int scale = 240 / (modules + 8);
+    /* Reserve space for the bevel around the four-module quiet zone. */
+    int scale = 204 / (modules + 8);
     int side = (modules + 8) * scale;
     for (int x = 0; x < side; ++x)
         for (int y = 0; y < side; ++y) {

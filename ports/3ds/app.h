@@ -11,6 +11,8 @@ typedef struct {
     size_t cursor, category, pack, picked, history[13];
     ch_config config;
     ch_menu menu;
+    ch_kind shelf[4];
+    size_t shelf_count;
     ch_cart cart;
     ch_item draft;
     const char *notice;
